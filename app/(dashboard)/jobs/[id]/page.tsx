@@ -94,7 +94,6 @@ export default function CampaignDetailPage() {
             <div className="sm:col-span-2"><dt className="text-gray-500">Description</dt><dd className="whitespace-pre-line">{c.description}</dd></div>
             <div className="sm:col-span-2"><dt className="text-gray-500">Deliverables</dt><dd>{c.deliverables}</dd></div>
             <div><dt className="text-gray-500">Budget</dt><dd>{formatKobo(c.budgetKobo)}</dd></div>
-            <div><dt className="text-gray-500">Held in escrow</dt><dd>{formatKobo(c.escrowKobo)}</dd></div>
             <div><dt className="text-gray-500">Deadline</dt><dd>{formatDate(c.deadline)}</dd></div>
           </dl>
           {actionError && <p role="alert" className="mt-3 rounded bg-red-50 p-2 text-sm text-red-700">{actionError}</p>}

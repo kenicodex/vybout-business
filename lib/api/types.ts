@@ -92,13 +92,13 @@ export type Attendee = {
   code: string;
   status: 'VALID' | 'USED' | 'CANCELLED';
   ticketType: string;
-  name: string | null;
-  email: string;
+  attendee: string; // display name, or email when no display name is set
+  issuedAt: string;
 };
 
 export type CampaignStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'DISPUTED';
 
-// Shape from campaigns.service.ts toDto (business-side list and detail).
+// Shape from campaigns.service.ts toDto (list and detail). No escrow or hired-creator fields.
 export type Campaign = {
   id: string;
   title: string;
@@ -107,10 +107,8 @@ export type Campaign = {
   budgetKobo: number;
   deadline: string;
   status: CampaignStatus;
-  escrowKobo: number;
-  hiredCreatorId: string | null;
-  business?: { id: string; name: string; verification: VerificationStatus };
   createdAt: string;
+  business?: { id: string; name: string; verified: boolean };
 };
 
 export type CampaignApplication = {

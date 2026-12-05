@@ -7,7 +7,6 @@ import { DataTable } from '@/components/table';
 import { EmptyState, ErrorBlock, LoadingBlock, PageHeader, Panel, Field, inputClass } from '@/components/business';
 import { Status } from '@/components/ui/Status';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
 import { useAsync } from '@/hooks/useAsync';
 import { useBusiness } from '@/context/BusinessProvider';
 import { businessService } from '@/services/businessService';
@@ -25,10 +24,10 @@ const ticketColumns: ColumnDef<TicketType>[] = [
 ];
 
 const attendeeColumns: ColumnDef<Attendee>[] = [
-  { accessorKey: 'name', header: 'Name', cell: ({ row }) => row.original.name ?? '—' },
-  { accessorKey: 'email', header: 'Email' },
+  { accessorKey: 'attendee', header: 'Attendee' },
   { accessorKey: 'ticketType', header: 'Ticket' },
   { accessorKey: 'code', header: 'Code' },
+  { accessorKey: 'issuedAt', header: 'Issued', cell: ({ row }) => formatDateTime(row.original.issuedAt) },
   { accessorKey: 'status', header: 'Status', cell: ({ row }) => statusLabel(row.original.status) },
 ];
 
