@@ -1,100 +1,58 @@
-"use client";
-import { useState } from 'react';
-import { Text } from '@/components/ui/Typography';
+'use client';
+import Link from 'next/link';
+import { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/table';
-import { Button } from '@/components/ui/Button';
-import Status, { getStatusVariant } from '@/components/ui/Status';
+import { EmptyState, ErrorBlock, LoadingBlock, PageHeader, Panel } from '@/components/business';
+import { Status } from '@/components/ui/Status';
+import { useAsync } from '@/hooks/useAsync';
+import { formatCount, formatDateTime } from '@/lib/format';
+import { eventStatusView, statusLabel } from '@/lib/status';
+import { businessService } from '@/services/businessService';
+import type { BusinessEvent } from '@/types/business';
 
-// Sample event data
-const events = [
-  {
-    id: '1',
-    title: 'Summer Music Festival',
-    date: '2023-07-15',
-    location: 'Central Park, NY',
-    status: 'Upcoming',
-    attendees: 1200,
-  },
-  {
-    id: '2',
-    title: 'Tech Conference 2023',
-    date: '2023-08-22',
-    location: 'Convention Center, SF',
-    status: 'Open',
-    attendees: 850,
-  },
-  {
-    id: '3',
-    title: 'Charity Gala Dinner',
-    date: '2023-06-10',
-    location: 'Grand Hotel, LA',
-    status: 'Completed',
-    attendees: 300,
-  },
-  {
-    id: '4',
-    title: 'Product Launch Event',
-    date: '2023-09-05',
-    location: 'Innovation Hub, Seattle',
-    status: 'Upcoming',
-    attendees: 500,
-  },
-  {
-    id: '5',
-    title: 'Annual Business Summit',
-    date: '2023-10-12',
-    location: 'Business Center, Chicago',
-    status: 'Open',
-    attendees: 650,
-  },
-];
-
-// Column definitions for the DataTable
-const columns = [
+const columns: ColumnDef<BusinessEvent>[] = [
   {
     accessorKey: 'title',
-    header: 'Event Name',
+    header: 'Event',
+    cell: ({ row }) => (
+      <Link href={`/events/${row.original.id}`} className="font-medium text-blue-700 hover:underline">
+        {row.original.title}
+      </Link>
+    ),
   },
-  {
-    accessorKey: 'date',
-    header: 'Date',
-  },
-  {
-    accessorKey: 'location',
-    header: 'Location',
-  },
+  { accessorKey: 'type', header: 'Type' },
+  { accessorKey: 'venueName', header: 'Venue' },
+  { accessorKey: 'startsAt', header: 'Starts', cell: ({ row }) => formatDateTime(row.original.startsAt) },
   {
     accessorKey: 'status',
     header: 'Status',
-    cell: ({ row }) => {
-      const status = row.getValue('status') as string;
-      return <Status variant={getStatusVariant(status)} label={status} />;
-    },
+    cell: ({ row }) => (
+      <Status variant={eventStatusView[row.original.status]} label={statusLabel(row.original.status)} />
+    ),
   },
-  {
-    accessorKey: 'attendees',
-    header: 'Attendees',
-  },
+  { accessorKey: 'views', header: 'Views', cell: ({ row }) => formatCount(row.original.views) },
 ];
 
 export default function EventsPage() {
+  const events = useAsync(() => businessService.listEvents(), []);
+
   return (
-    <div className=" space-y-6">
-      <div className="flex justify-between items-center">
-        <Text variant="h1" className="text-2xl font-bold">Events</Text>
-        <Button variant="primary" href="/events/create">
-          Create Event
-        </Button>
-      </div>
-      
-      <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-        <DataTable 
-          data={events} 
-          columns={columns} 
-          pageSize={5}
-          searchable={true}
-        />
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Events"
+        description="Parties, concerts and experiences happening at your places."
+        action={{ label: 'Create event', href: '/events/create' }}
+      />
+      {events.loading && <LoadingBlock />}
+      {events.error && <ErrorBlock message={events.error} onRetry={events.reload} />}
+      {events.data &&
+        (events.data.length === 0 ? (
+          <EmptyState message="No events yet." action={{ label: 'Create event', href: '/events/create' }} />
+        ) : (
+          <Panel>
+            <DataTable data={events.data} columns={columns} pageSize={10} />
+          </Panel>
+        ))}
     </div>
   );
 }

@@ -1,239 +1,109 @@
-"use client";
+'use client';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
-import * as yup from 'yup';
-import { Text } from '@/components/ui/Typography';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
-import Link from 'next/link';
+import { ErrorBlock, Field, LoadingBlock, PageHeader, Panel, inputClass } from '@/components/business';
+import { useAsync } from '@/hooks/useAsync';
+import { formatNaira } from '@/lib/format';
+import { jobSchema, type JobFormData } from '@/lib/yupSchemas/businessSchemas';
+import { businessService } from '@/services/businessService';
 
-// Validation schema
-const jobSchema = yup.object({
-  title: yup.string().required('Job title is required'),
-  company: yup.string().required('Company name is required'),
-  location: yup.string().required('Location is required'),
-  type: yup.string().required('Job type is required'),
-  salaryMin: yup.string().required('Minimum salary is required'),
-  salaryMax: yup.string().required('Maximum salary is required'),
-  description: yup.string().required('Job description is required').min(50, 'Description must be at least 50 characters'),
-  responsibilities: yup.string().required('Responsibilities are required'),
-  requirements: yup.string().required('Requirements are required'),
-  benefits: yup.string().required('Benefits are required'),
-  status: yup.string().required('Status is required'),
-});
+const COMMISSION_RATE = 0.1;
 
 export default function CreateJobPage() {
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  
-  const { register, handleSubmit, formState: { errors } } = useForm({
+  const router = useRouter();
+  const listings = useAsync(() => businessService.listListings(), []);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    watch,
+    formState: { errors, isSubmitting },
+  } = useForm<JobFormData>({
     resolver: yupResolver(jobSchema),
+    defaultValues: { title: '', brief: '', deliverables: '', listingId: '', location: '', budget: 50_000, deadline: '' },
   });
+  const budget = Number(watch('budget')) || 0;
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setImageFile(e.target.files[0]);
+  const approved = listings.data?.filter((l) => l.status === 'approved') ?? [];
+
+  const onSubmit = async (data: JobFormData) => {
+    setSubmitError(null);
+    try {
+      await businessService.createJob({
+        title: data.title,
+        brief: data.brief,
+        deliverables: data.deliverables,
+        listingId: data.listingId,
+        location: data.location,
+        budget: data.budget,
+        deadline: new Date(data.deadline).toISOString(),
+      });
+      router.push('/jobs');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not post the job. Try again.');
     }
   };
 
-  // Define the form data type based on our schema
-  type JobFormData = yup.InferType<typeof jobSchema>;
-  
-  const onSubmit = (data: JobFormData) => {
-    // In a real app, you would submit the form data to an API
-    console.log('Form data:', data);
-    console.log('Image file:', imageFile);
-    // Redirect to the jobs page after successful submission
-    // router.push('/jobs');
-  };
-
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center">
-        <div className="space-y-1">
-          <Link href="/jobs" className="text-blue-600 hover:text-blue-800">
-            ← Back to Jobs
-          </Link>
-          <Text variant="h1" className="text-2xl font-bold">Post New Job</Text>
-        </div>
-      </div>
-      
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
-        {/* Basic Information */}
-        <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-          <Text variant="h2" className="text-xl font-semibold mb-4">Basic Information</Text>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Input
-              label="Job Title"
-              placeholder="e.g., Senior Frontend Developer"
-              {...register('title')}
-              error={errors.title?.message}
-            />
-            <Input
-              label="Company"
-              placeholder="e.g., TechCorp Inc."
-              {...register('company')}
-              error={errors.company?.message}
-            />
-            <Input
-              label="Location"
-              placeholder="e.g., San Francisco, CA or Remote"
-              {...register('location')}
-              error={errors.location?.message}
-            />
-            <div className="w-full">
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Job Type
-              </label>
-              <select
-                className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                {...register('type')}
-              >
-                <option value="">Select Job Type</option>
-                <option value="Full-time">Full-time</option>
-                <option value="Part-time">Part-time</option>
-                <option value="Contract">Contract</option>
-                <option value="Freelance">Freelance</option>
-                <option value="Internship">Internship</option>
+    <div className="space-y-6">
+      <PageHeader title="Post a creator job" backHref="/jobs" backLabel="Back to creator jobs" />
+      {listings.loading && <LoadingBlock />}
+      {listings.error && <ErrorBlock message={listings.error} onRetry={listings.reload} />}
+      {listings.data && approved.length === 0 && (
+        <ErrorBlock message="You need an approved place before you can post a job." />
+      )}
+      {approved.length > 0 && (
+        <Panel>
+          <form className="grid gap-5 md:grid-cols-2" onSubmit={handleSubmit(onSubmit)} noValidate>
+            <Field label="Job title" error={errors.title?.message}>
+              <input className={inputClass} placeholder="Weekend rooftop reel" {...register('title')} />
+            </Field>
+            <Field label="For which place?" error={errors.listingId?.message}>
+              <select className={inputClass} {...register('listingId')}>
+                <option value="">Choose a place</option>
+                {approved.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
               </select>
-              {errors.type && (
-                <p className="mt-1 text-sm text-red-600">{errors.type.message}</p>
-              )}
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-            <Input
-              label="Minimum Salary"
-              placeholder="e.g., $80,000"
-              {...register('salaryMin')}
-              error={errors.salaryMin?.message}
-            />
-            <Input
-              label="Maximum Salary"
-              placeholder="e.g., $100,000"
-              {...register('salaryMax')}
-              error={errors.salaryMax?.message}
-            />
-          </div>
-        </div>
-        
-        {/* Job Details */}
-        <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-          <Text variant="h2" className="text-xl font-semibold mb-4">Job Details</Text>
-          
-          <div className="space-y-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Job Description
-              </label>
-              <textarea
-                className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 h-32"
-                placeholder="Provide a detailed description of the job..."
-                {...register('description')}
-              ></textarea>
-              {errors.description && (
-                <p className="mt-1 text-sm text-red-600">{errors.description.message}</p>
-              )}
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Responsibilities
-              </label>
-              <textarea
-                className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 h-32"
-                placeholder="List the key responsibilities for this role (one per line)..."
-                {...register('responsibilities')}
-              ></textarea>
-              {errors.responsibilities && (
-                <p className="mt-1 text-sm text-red-600">{errors.responsibilities.message}</p>
-              )}
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Requirements
-              </label>
-              <textarea
-                className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 h-32"
-                placeholder="List the requirements for this role (one per line)..."
-                {...register('requirements')}
-              ></textarea>
-              {errors.requirements && (
-                <p className="mt-1 text-sm text-red-600">{errors.requirements.message}</p>
-              )}
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Benefits
-              </label>
-              <textarea
-                className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 h-32"
-                placeholder="List the benefits offered (one per line)..."
-                {...register('benefits')}
-              ></textarea>
-              {errors.benefits && (
-                <p className="mt-1 text-sm text-red-600">{errors.benefits.message}</p>
-              )}
-            </div>
-          </div>
-        </div>
-        
-        {/* Company Logo */}
-        <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-          <Text variant="h2" className="text-xl font-semibold mb-4">Company Logo</Text>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Upload Logo (Optional)
-            </label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleImageChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-            <p className="mt-1 text-sm text-gray-500">
-              Recommended size: 400x400px. Max file size: 2MB.
-            </p>
-          </div>
-        </div>
-        
-        {/* Job Status */}
-        <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-          <Text variant="h2" className="text-xl font-semibold mb-4">Job Status</Text>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Status
-            </label>
-            <select
-              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              {...register('status')}
+            </Field>
+            <Field label="Location" error={errors.location?.message}>
+              <input className={inputClass} {...register('location')} />
+            </Field>
+            <Field label="Deadline" error={errors.deadline?.message}>
+              <input type="date" className={inputClass} {...register('deadline')} />
+            </Field>
+            <Field
+              label="Budget (NGN)"
+              error={errors.budget?.message}
+              hint={`Creator receives ${formatNaira(budget * (1 - COMMISSION_RATE))} after the ${COMMISSION_RATE * 100}% Vybout commission.`}
             >
-              <option value="">Select Status</option>
-              <option value="Draft">Draft - Save but don&apos;t publish</option>
-              <option value="Active">Active - Publish immediately</option>
-              <option value="Scheduled">Scheduled - Publish later</option>
-            </select>
-            {errors.status && (
-              <p className="mt-1 text-sm text-red-600">{errors.status.message}</p>
-            )}
-          </div>
-        </div>
-        
-        {/* Submit Button */}
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" className="border-gray-300" type="button">
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit">
-            Post Job
-          </Button>
-        </div>
-      </form>
+              <input type="number" min={1} className={inputClass} {...register('budget')} />
+            </Field>
+            <Field label="Deliverables" error={errors.deliverables?.message} hint="For example: 1 reel (30s), 3 photos">
+              <input className={inputClass} {...register('deliverables')} />
+            </Field>
+            <div className="md:col-span-2">
+              <Field label="Brief" error={errors.brief?.message}>
+                <textarea rows={5} className={inputClass} {...register('brief')} />
+              </Field>
+            </div>
+            {submitError && <p className="text-sm text-red-600 md:col-span-2">{submitError}</p>}
+            <div className="flex gap-3 md:col-span-2">
+              <Button type="submit" variant="primary" loading={isSubmitting}>
+                Post job
+              </Button>
+              <Button type="button" variant="outline" href="/jobs">
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Panel>
+      )}
     </div>
   );
 }

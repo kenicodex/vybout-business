@@ -1,162 +1,147 @@
-import { Text } from '@/components/ui/Typography';
+'use client';
+import { use, useState } from 'react';
+import { ColumnDef } from '@tanstack/react-table';
+import { DataTable } from '@/components/table';
 import { Button } from '@/components/ui/Button';
-import Link from 'next/link';
-import Status, { getStatusVariant } from '@/components/ui/Status';
+import { Status } from '@/components/ui/Status';
+import { ErrorBlock, LoadingBlock, PageHeader, Panel } from '@/components/business';
+import { useAsync } from '@/hooks/useAsync';
+import { formatDate, formatNaira } from '@/lib/format';
+import { applicationStatusView, jobStatusView, statusLabel } from '@/lib/status';
+import { businessService } from '@/services/businessService';
+import type { JobApplication } from '@/types/business';
 
-// Sample job data - in a real app, this would come from an API
-const jobDetails = {
-  id: '1',
-  title: 'Senior Frontend Developer',
-  company: 'TechCorp Inc.',
-  location: 'San Francisco, CA',
-  type: 'Full-time',
-  salary: '$120,000 - $150,000',
-  postedDate: '2023-06-15',
-  status: 'Active',
-  applicants: 45,
-  description: 'We are looking for an experienced Frontend Developer to join our team. The ideal candidate will have strong experience with React, TypeScript, and modern frontend frameworks.',
-  responsibilities: [
-    'Develop and maintain responsive web applications',
-    'Collaborate with UX/UI designers to implement designs',
-    'Write clean, maintainable, and efficient code',
-    'Optimize applications for maximum speed and scalability',
-    'Participate in code reviews and contribute to team knowledge sharing'
-  ],
-  requirements: [
-    '5+ years of experience in frontend development',
-    'Strong proficiency in JavaScript, TypeScript, HTML, and CSS',
-    'Experience with React and related libraries',
-    'Understanding of responsive design principles',
-    'Knowledge of version control systems (Git)',
-    'Bachelor&apos;s degree in Computer Science or related field'
-  ],
-  benefits: [
-    'Competitive salary and equity options',
-    'Health, dental, and vision insurance',
-    'Flexible work schedule and remote options',
-    '401(k) matching',
-    'Professional development budget',
-    'Paid time off and parental leave'
-  ],
-  applicationStats: {
-    viewed: 320,
-    applied: 45,
-    inReview: 12,
-    interviewed: 8,
-    offered: 0
-  }
-};
+const COMMISSION_RATE = 0.1;
 
-export default function JobDetailsPage({ params }: { params: { id: string } }) {
-  // In a real app, you would fetch the job details based on the ID
-  const jobId = params.id;
-  
+export default function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const job = useAsync(() => businessService.getJob(id), [id]);
+  const applications = useAsync(() => businessService.listApplications(id), [id]);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const refresh = () => {
+    job.reload();
+    applications.reload();
+  };
+
+  const accept = async (applicationId: string) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await businessService.acceptApplication(id, applicationId);
+      refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not accept this creator.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const complete = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await businessService.completeJob(id);
+      refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not complete this job.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const columns: ColumnDef<JobApplication>[] = [
+    { accessorKey: 'creatorName', header: 'Creator' },
+    {
+      accessorKey: 'portfolioUrl',
+      header: 'Portfolio',
+      cell: ({ row }) => (
+        <a href={row.original.portfolioUrl} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+          View
+        </a>
+      ),
+    },
+    { accessorKey: 'message', header: 'Pitch' },
+    {
+      accessorKey: 'status',
+      header: 'Status',
+      cell: ({ row }) => (
+        <Status variant={applicationStatusView[row.original.status]} label={statusLabel(row.original.status)} />
+      ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      cell: ({ row }) =>
+        row.original.status === 'applied' && job.data?.status === 'open' ? (
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => accept(row.original.id)}>
+            Accept
+          </Button>
+        ) : null,
+    },
+  ];
+
+  if (job.loading) return <LoadingBlock />;
+  if (job.error || !job.data) return <ErrorBlock message={job.error ?? 'Job not found'} onRetry={job.reload} />;
+
+  const j = job.data;
+  const commission = j.budget * COMMISSION_RATE;
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <div className="space-y-1">
-          <Link href="/jobs" className="text-blue-600 hover:text-blue-800">
-            ← Back to Jobs
-          </Link>
-          <Text variant="h1" className="text-2xl font-bold">{jobDetails.title}</Text>
-          <Text variant="p" className="text-gray-600">{jobDetails.company} • {jobDetails.location}</Text>
-        </div>
-        <div className="flex gap-3">
-          <Button variant="outline" className="border-gray-300">
-            Edit Job
+    <div className="space-y-8">
+      <PageHeader title={j.title} description={j.location} backHref="/jobs" backLabel="Back to creator jobs" />
+
+      <div className="flex flex-wrap items-center gap-4">
+        <Status variant={jobStatusView[j.status]} label={statusLabel(j.status)} />
+        <span className="text-sm text-gray-600">Budget {formatNaira(j.budget)} · Deadline {formatDate(j.deadline)}</span>
+        {j.status === 'delivered' && (
+          <Button variant="primary" disabled={busy} onClick={complete}>
+            Approve and complete
           </Button>
-          <Button variant="primary">
-            View Applicants
-          </Button>
-        </div>
+        )}
       </div>
-      
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main content */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Job description */}
-          <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-            <Text variant="h2" className="text-xl font-semibold mb-4">Job Description</Text>
-            <Text variant="p" className="text-gray-700 leading-relaxed mb-6">
-              {jobDetails.description}
-            </Text>
-            
-            <Text variant="h3" className="text-lg font-semibold mt-6 mb-2">Responsibilities</Text>
-            <ul className="list-disc pl-5 space-y-1 text-gray-700 mb-6">
-              {jobDetails.responsibilities.map((item, index) => (
-                <li key={index}>{item}</li>
-              ))}
-            </ul>
-            
-            <Text variant="h3" className="text-lg font-semibold mt-6 mb-2">Requirements</Text>
-            <ul className="list-disc pl-5 space-y-1 text-gray-700 mb-6">
-              {jobDetails.requirements.map((item, index) => (
-                <li key={index}>{item}</li>
-              ))}
-            </ul>
-            
-            <Text variant="h3" className="text-lg font-semibold mt-6 mb-2">Benefits</Text>
-            <ul className="list-disc pl-5 space-y-1 text-gray-700">
-              {jobDetails.benefits.map((item, index) => (
-                <li key={index}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        
-        {/* Sidebar */}
-        <div className="space-y-6">
-          {/* Job details */}
-          <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-            <Text variant="h2" className="text-xl font-semibold mb-4">Job Details</Text>
-            <div className="space-y-4">
-              <div>
-                <Text variant="p" className="text-sm text-gray-500">Job Type</Text>
-                <Text variant="p" className="font-medium">{jobDetails.type}</Text>
-              </div>
-              <div>
-                <Text variant="p" className="text-sm text-gray-500">Salary Range</Text>
-                <Text variant="p" className="font-medium">{jobDetails.salary}</Text>
-              </div>
-              <div>
-                <Text variant="p" className="text-sm text-gray-500">Posted Date</Text>
-                <Text variant="p" className="font-medium">{jobDetails.postedDate}</Text>
-              </div>
-              <div>
-                <Text variant="p" className="text-sm text-gray-500">Status</Text>
-                <Status variant={getStatusVariant(jobDetails.status)} label={jobDetails.status} />
-              </div>
-            </div>
-          </div>
-          
-          {/* Application stats */}
-          <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-300">
-            <Text variant="h2" className="text-xl font-semibold mb-4">Application Stats</Text>
-            <div className="space-y-3">
-              <div className="flex justify-between items-center">
-                <Text variant="p" className="text-sm">Job Views</Text>
-                <Text variant="p" className="font-medium">{jobDetails.applicationStats.viewed}</Text>
-              </div>
-              <div className="flex justify-between items-center">
-                <Text variant="p" className="text-sm">Applications</Text>
-                <Text variant="p" className="font-medium">{jobDetails.applicationStats.applied}</Text>
-              </div>
-              <div className="flex justify-between items-center">
-                <Text variant="p" className="text-sm">In Review</Text>
-                <Text variant="p" className="font-medium">{jobDetails.applicationStats.inReview}</Text>
-              </div>
-              <div className="flex justify-between items-center">
-                <Text variant="p" className="text-sm">Interviewed</Text>
-                <Text variant="p" className="font-medium">{jobDetails.applicationStats.interviewed}</Text>
-              </div>
-              <div className="flex justify-between items-center">
-                <Text variant="p" className="text-sm">Offers Extended</Text>
-                <Text variant="p" className="font-medium">{jobDetails.applicationStats.offered}</Text>
-              </div>
-            </div>
-          </div>
-        </div>
+
+      {actionError && <ErrorBlock message={actionError} />}
+
+      <div className="grid gap-8 lg:grid-cols-2">
+        <Panel title="Brief">
+          <dl className="grid grid-cols-[8rem_1fr] gap-y-3 text-sm">
+            <dt className="text-gray-500">Brief</dt>
+            <dd>{j.brief}</dd>
+            <dt className="text-gray-500">Deliverables</dt>
+            <dd>{j.deliverables}</dd>
+            <dt className="text-gray-500">Creator</dt>
+            <dd>{j.creatorName ?? 'Not hired yet'}</dd>
+            {j.deliverableUrl && (
+              <>
+                <dt className="text-gray-500">Delivered</dt>
+                <dd className="break-all">
+                  <a href={j.deliverableUrl} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">
+                    {j.deliverableUrl}
+                  </a>
+                </dd>
+              </>
+            )}
+          </dl>
+        </Panel>
+        <Panel title="Payment">
+          <dl className="grid grid-cols-[10rem_1fr] gap-y-3 text-sm">
+            <dt className="text-gray-500">Job budget</dt>
+            <dd>{formatNaira(j.budget)}</dd>
+            <dt className="text-gray-500">Vybout commission ({COMMISSION_RATE * 100}%)</dt>
+            <dd>{formatNaira(commission)}</dd>
+            <dt className="text-gray-500">Creator payout</dt>
+            <dd>{formatNaira(j.budget - commission)}</dd>
+          </dl>
+        </Panel>
       </div>
+
+      <Panel title={`Applications (${applications.data?.length ?? 0})`}>
+        {applications.loading && <LoadingBlock />}
+        {applications.error && <ErrorBlock message={applications.error} onRetry={applications.reload} />}
+        {applications.data && <DataTable data={applications.data} columns={columns} pageSize={10} searchable={false} />}
+      </Panel>
     </div>
   );
 }
