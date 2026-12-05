@@ -1,1 +1,2 @@
-export function useAuth(){ return { user: null }; }
+'use client';
+export { useAuthContext as useAuth } from '@/context/AuthProvider';

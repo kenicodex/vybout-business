@@ -1,4 +1,6 @@
 "use client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -6,13 +8,24 @@ import { Text } from "@/components/ui/Typography";
 import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
+import { useAuth } from "@/hooks/useAuth";
+import { ApiError } from "@/lib/apiClient";
 
 const schema = yup.object({
   email: yup.string().email("Invalid email").required("Email is required"),
-  password: yup.string().min(6, "Password must be at least 6 characters").required("Password is required"),
+  password: yup.string().required("Password is required"),
 });
 
 export default function LoginPage() {
+  const router = useRouter();
+  const { login } = useAuth();
+  const [formError, setFormError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => {
+    setExpired(new URLSearchParams(window.location.search).has("expired"));
+  }, []);
+
   const methods = useForm({
     resolver: yupResolver(schema),
     mode: "onChange",
@@ -20,11 +33,16 @@ export default function LoginPage() {
 
   const {
     formState: { isSubmitting, isValid },
-  } = methods
+  } = methods;
 
   const onSubmit = async (data: { email: string; password: string }) => {
-    // Handle login logic here
-    console.log(data);
+    setFormError(null);
+    try {
+      await login(data.email, data.password);
+      router.replace("/");
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : "Could not sign in. Try again.");
+    }
   };
 
   return (
@@ -33,7 +51,10 @@ export default function LoginPage() {
         Welcome back! Please sign in to your account.
       </Text>
       <Card title="Login" className="w-full max-w-md">
-        <form className="flex flex-col gap-4" onSubmit={methods.handleSubmit(onSubmit)} noValidate {...methods}>
+        {expired && (
+          <p className="mb-3 rounded bg-yellow-50 p-2 text-sm text-yellow-800">Your session has ended. Please sign in again.</p>
+        )}
+        <form className="flex flex-col gap-4" onSubmit={methods.handleSubmit(onSubmit)} noValidate>
           <Input
             label="Email"
             type="email"
@@ -48,6 +69,7 @@ export default function LoginPage() {
             {...methods.register("password")}
             error={methods.formState.errors.password?.message}
           />
+          {formError && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700">{formError}</p>}
           <Button
             type="submit"
             className="w-full mt-2"

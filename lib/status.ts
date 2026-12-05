@@ -1,47 +1,48 @@
 import type { StatusVariant } from '@/components/ui/Status';
-import type {
-  ApplicationStatus,
-  EventStatus,
-  JobStatus,
-  ListingStatus,
-  PromotionStatus,
-} from '@/types/business';
 import { startCase } from './format';
 
-// Maps domain statuses to the visual variant and label shown in <Status />.
-export const listingStatusView: Record<ListingStatus, StatusVariant> = {
-  pending: 'pending',
-  approved: 'active',
-  rejected: 'error',
+// Maps backend status values (uppercase enums) to the visual variant used by <Status />.
+export const campaignStatusView: Record<string, StatusVariant> = {
+  OPEN: 'scheduled',
+  IN_PROGRESS: 'warning',
+  COMPLETED: 'completed',
+  CANCELLED: 'error',
+  DISPUTED: 'error',
 };
 
-export const eventStatusView: Record<EventStatus, StatusVariant> = {
-  draft: 'draft',
-  scheduled: 'scheduled',
-  completed: 'completed',
-  cancelled: 'error',
+export const eventStatusView: Record<string, StatusVariant> = {
+  DRAFT: 'draft',
+  PUBLISHED: 'active',
+  CANCELLED: 'error',
+  REMOVED: 'error',
 };
 
-export const jobStatusView: Record<JobStatus, StatusVariant> = {
-  open: 'scheduled',
-  in_progress: 'warning',
-  delivered: 'pending',
-  completed: 'completed',
-  cancelled: 'error',
+export const locationStatusView: Record<string, StatusVariant> = {
+  PUBLISHED: 'active',
+  HIDDEN: 'draft',
+  REMOVED: 'error',
 };
 
-export const promotionStatusView: Record<PromotionStatus, StatusVariant> = {
-  scheduled: 'scheduled',
-  active: 'active',
-  ended: 'completed',
+export const applicationStatusView: Record<string, StatusVariant> = {
+  APPLIED: 'pending',
+  HIRED: 'success',
+  REJECTED: 'error',
+  WITHDRAWN: 'completed',
 };
 
-export const applicationStatusView: Record<ApplicationStatus, StatusVariant> = {
-  applied: 'pending',
-  accepted: 'success',
-  rejected: 'error',
+export const deliverableStatusView: Record<string, StatusVariant> = {
+  SUBMITTED: 'pending',
+  REVISION_REQUESTED: 'warning',
+  APPROVED: 'success',
+};
+
+export const verificationStatusView: Record<string, StatusVariant> = {
+  UNVERIFIED: 'draft',
+  PENDING: 'pending',
+  VERIFIED: 'success',
+  REJECTED: 'error',
 };
 
 export function statusLabel(status: string): string {
-  return startCase(status);
+  return startCase(status.toLowerCase());
 }

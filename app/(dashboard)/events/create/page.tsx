@@ -1,113 +1,96 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
+import { EVENT_TYPES } from '@/types/business';
+import { ErrorBlock, LoadingBlock, PageHeader, Panel, inputClass } from '@/components/business';
 import { Button } from '@/components/ui/Button';
-import { ErrorBlock, Field, LoadingBlock, PageHeader, Panel, inputClass } from '@/components/business';
+import { Input } from '@/components/ui/Input';
 import { useAsync } from '@/hooks/useAsync';
-import { EVENT_TYPES, type EventType } from '@/types/business';
-import { eventSchema, type EventFormData } from '@/lib/yupSchemas/businessSchemas';
+import { useBusiness } from '@/context/BusinessProvider';
 import { businessService } from '@/services/businessService';
+import { eventSchema, type EventFormData } from '@/lib/yupSchemas/businessSchemas';
+import { ApiError } from '@/lib/apiClient';
 
 export default function CreateEventPage() {
   const router = useRouter();
-  const listings = useAsync(() => businessService.listListings(), []);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<EventFormData>({
-    resolver: yupResolver(eventSchema),
-    defaultValues: { title: '', type: 'Parties', description: '', listingId: '', startsAt: '', ticketUrl: '', status: 'scheduled' },
+  const { business } = useBusiness();
+  const businessId = business!.id;
+  const locations = useAsync(() => businessService.listLocations(businessId), [businessId]);
+  const [error, setError] = useState<string | null>(null);
+
+  const methods = useForm<EventFormData>({
+    resolver: yupResolver(eventSchema) as never,
+    mode: 'onChange',
+    defaultValues: { title: '', type: EVENT_TYPES[0], description: '', locationId: '', startsAt: '', ticketUrl: '' },
   });
+  const { formState: { errors, isSubmitting, isValid } } = methods;
 
-  const approved = listings.data?.filter((l) => l.status === 'approved') ?? [];
-
-  const onSubmit = async (data: EventFormData) => {
-    setSubmitError(null);
-    const place = approved.find((l) => l.id === data.listingId);
-    if (!place) {
-      setSubmitError('Choose one of your approved places as the venue.');
+  const submit = async (data: EventFormData) => {
+    setError(null);
+    // The venue fields are copied from the chosen location, which the backend requires on events.
+    const location = locations.data?.find((l) => l.id === data.locationId);
+    if (!location) {
+      setError('Choose a location for this event.');
       return;
     }
     try {
-      await businessService.createEvent({
+      await businessService.createEvent(businessId, {
         title: data.title,
-        type: data.type as EventType,
-        description: data.description,
-        listingId: place.id,
-        venueName: place.name,
-        venueAddress: place.address,
+        type: data.type,
+        description: data.description || undefined,
+        locationId: location.id,
+        venueName: location.name,
+        venueAddress: location.address,
+        lat: location.lat,
+        lng: location.lng,
         startsAt: new Date(data.startsAt).toISOString(),
-        ticketUrl: data.ticketUrl ?? '',
-        status: data.status as 'draft' | 'scheduled',
+        ticketUrl: data.ticketUrl || undefined,
       });
       router.push('/events');
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Could not create the event. Try again.');
+      setError(err instanceof ApiError ? err.message : 'Could not create the event.');
     }
   };
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Create event" backHref="/events" backLabel="Back to events" />
-      {listings.loading && <LoadingBlock />}
-      {listings.error && <ErrorBlock message={listings.error} onRetry={listings.reload} />}
-      {listings.data && approved.length === 0 && (
-        <ErrorBlock message="You need an approved place before you can create an event." />
+      <PageHeader title="Create event" backHref="/events" backLabel="Events" />
+      {locations.loading && <LoadingBlock />}
+      {locations.error && <ErrorBlock message={locations.error} onRetry={locations.reload} />}
+      {locations.data && locations.data.length === 0 && (
+        <ErrorBlock message="Add a location before creating an event." />
       )}
-      {approved.length > 0 && (
+      {locations.data && locations.data.length > 0 && (
         <Panel>
-          <form className="grid gap-5 md:grid-cols-2" onSubmit={handleSubmit(onSubmit)} noValidate>
-            <Field label="Event title" error={errors.title?.message}>
-              <input className={inputClass} {...register('title')} />
-            </Field>
-            <Field label="Event type" error={errors.type?.message}>
-              <select className={inputClass} {...register('type')}>
-                {EVENT_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
+          <form className="grid gap-4 md:grid-cols-2" onSubmit={methods.handleSubmit(submit)} noValidate>
+            <Input label="Title" className="md:col-span-2" {...methods.register('title')} error={errors.title?.message} />
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium text-gray-700">Type</span>
+              <select className={inputClass} {...methods.register('type')}>
+                {EVENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
-            </Field>
-            <Field label="Venue" error={errors.listingId?.message}>
-              <select className={inputClass} {...register('listingId')}>
-                <option value="">Choose a place</option>
-                {approved.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
+              {errors.type && <span className="text-xs text-red-600">{errors.type.message}</span>}
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium text-gray-700">Venue location</span>
+              <select className={inputClass} {...methods.register('locationId')}>
+                <option value="">Choose a location</option>
+                {locations.data.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
-            </Field>
-            <Field label="Starts" error={errors.startsAt?.message}>
-              <input type="datetime-local" className={inputClass} {...register('startsAt')} />
-            </Field>
-            <Field label="Ticket link (optional)" error={errors.ticketUrl?.message}>
-              <input className={inputClass} placeholder="https://" {...register('ticketUrl')} />
-            </Field>
-            <Field label="Status" error={errors.status?.message}>
-              <select className={inputClass} {...register('status')}>
-                <option value="scheduled">Publish now</option>
-                <option value="draft">Save as draft</option>
-              </select>
-            </Field>
+              {errors.locationId && <span className="text-xs text-red-600">{errors.locationId.message}</span>}
+            </label>
+            <Input label="Starts at" type="datetime-local" {...methods.register('startsAt')} error={errors.startsAt?.message} />
+            <Input label="Ticket URL (optional)" placeholder="https://" {...methods.register('ticketUrl')} error={errors.ticketUrl?.message} />
+            <label className="flex flex-col gap-1 text-sm md:col-span-2">
+              <span className="font-medium text-gray-700">Description (optional)</span>
+              <textarea rows={4} className={inputClass} {...methods.register('description')} />
+              {errors.description && <span className="text-xs text-red-600">{errors.description.message}</span>}
+            </label>
+            {error && <p role="alert" className="rounded bg-red-50 p-2 text-sm text-red-700 md:col-span-2">{error}</p>}
             <div className="md:col-span-2">
-              <Field label="Description" error={errors.description?.message}>
-                <textarea rows={4} className={inputClass} {...register('description')} />
-              </Field>
-            </div>
-            {submitError && <p className="text-sm text-red-600 md:col-span-2">{submitError}</p>}
-            <div className="flex gap-3 md:col-span-2">
-              <Button type="submit" variant="primary" loading={isSubmitting}>
-                Save event
-              </Button>
-              <Button type="button" variant="outline" href="/events">
-                Cancel
-              </Button>
+              <Button type="submit" disabled={isSubmitting || !isValid} loading={isSubmitting}>Create draft event</Button>
             </div>
           </form>
         </Panel>

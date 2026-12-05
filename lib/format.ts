@@ -35,3 +35,18 @@ export function startCase(value: string): string {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
 }
+
+// Money from the API is integer kobo (1 NGN = 100 kobo). These helpers only convert
+// units for display and for form inputs; they never compute fees, totals or balances.
+export function formatKobo(kobo: number): string {
+  return formatNaira(kobo / 100);
+}
+
+// Form input (naira, as typed) -> integer kobo for the API.
+export function nairaToKobo(naira: number): number {
+  return Math.round(naira * 100);
+}
+
+export function koboToNairaInput(kobo: number): string {
+  return (kobo / 100).toString();
+}

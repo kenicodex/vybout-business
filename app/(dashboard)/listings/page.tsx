@@ -1,62 +1,45 @@
 'use client';
 import Link from 'next/link';
-import { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/table';
-import { ErrorBlock, LoadingBlock, PageHeader, Panel, EmptyState } from '@/components/business';
+import { EmptyState, ErrorBlock, LoadingBlock, PageHeader } from '@/components/business';
 import { Status } from '@/components/ui/Status';
 import { useAsync } from '@/hooks/useAsync';
-import { formatDate } from '@/lib/format';
-import { listingStatusView, statusLabel } from '@/lib/status';
+import { useBusiness } from '@/context/BusinessProvider';
 import { businessService } from '@/services/businessService';
-import type { Listing } from '@/types/business';
+import { locationStatusView, statusLabel } from '@/lib/status';
+import type { Location } from '@/lib/api/types';
 
-const columns: ColumnDef<Listing>[] = [
-  {
-    accessorKey: 'name',
-    header: 'Place',
-    cell: ({ row }) => (
-      <Link href={`/listings/${row.original.id}`} className="font-medium text-blue-700 hover:underline">
-        {row.original.name}
-      </Link>
-    ),
-  },
+const columns: ColumnDef<Location>[] = [
+  { accessorKey: 'name', header: 'Name', cell: ({ row }) => <Link className="font-medium hover:underline" href={`/listings/${row.original.id}`}>{row.original.name}</Link> },
   { accessorKey: 'category', header: 'Category' },
   { accessorKey: 'address', header: 'Address' },
   {
-    accessorKey: 'status',
-    header: 'Status',
-    cell: ({ row }) => (
-      <Status variant={listingStatusView[row.original.status]} label={statusLabel(row.original.status)} />
-    ),
+    id: 'rating',
+    header: 'Rating',
+    cell: ({ row }) => {
+      const { reviewCount, ratingSum } = row.original;
+      return reviewCount ? `${(ratingSum / reviewCount).toFixed(1)} (${reviewCount})` : '—';
+    },
   },
-  {
-    accessorKey: 'promotedUntil',
-    header: 'Promoted until',
-    cell: ({ row }) => (row.original.promotedUntil ? formatDate(row.original.promotedUntil) : '—'),
-  },
-  { accessorKey: 'createdAt', header: 'Added', cell: ({ row }) => formatDate(row.original.createdAt) },
+  { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Status variant={locationStatusView[row.original.status]} label={statusLabel(row.original.status)} /> },
 ];
 
 export default function ListingsPage() {
-  const listings = useAsync(() => businessService.listListings(), []);
+  const { business } = useBusiness();
+  const id = business!.id;
+  const locations = useAsync(() => businessService.listLocations(id), [id]);
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Listings"
-        description="Places people can find on Vybout. New listings are reviewed before they go live."
-        action={{ label: 'Add a place', href: '/listings/new' }}
-      />
-      {listings.loading && <LoadingBlock />}
-      {listings.error && <ErrorBlock message={listings.error} onRetry={listings.reload} />}
-      {listings.data &&
-        (listings.data.length === 0 ? (
-          <EmptyState message="You haven't added any places yet." action={{ label: 'Add a place', href: '/listings/new' }} />
-        ) : (
-          <Panel>
-            <DataTable data={listings.data} columns={columns} pageSize={10} />
-          </Panel>
-        ))}
+      <PageHeader title="Locations" description="Places where your business operates." action={{ label: 'Add location', href: '/listings/new' }} />
+      {locations.loading && <LoadingBlock />}
+      {locations.error && <ErrorBlock message={locations.error} onRetry={locations.reload} />}
+      {locations.data && (locations.data.length === 0 ? (
+        <EmptyState message="No locations yet. Add your first location to start hosting events." action={{ label: 'Add location', href: '/listings/new' }} />
+      ) : (
+        <DataTable data={locations.data} columns={columns} pageSize={10} />
+      ))}
     </div>
   );
 }

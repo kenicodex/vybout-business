@@ -1,56 +1,38 @@
 'use client';
 import Link from 'next/link';
-import { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/table';
-import { EmptyState, ErrorBlock, LoadingBlock, PageHeader, Panel } from '@/components/business';
+import { EmptyState, ErrorBlock, LoadingBlock, PageHeader } from '@/components/business';
 import { Status } from '@/components/ui/Status';
 import { useAsync } from '@/hooks/useAsync';
-import { formatDate, formatNaira } from '@/lib/format';
-import { jobStatusView, statusLabel } from '@/lib/status';
+import { useBusiness } from '@/context/BusinessProvider';
 import { businessService } from '@/services/businessService';
-import type { Job } from '@/types/business';
+import { campaignStatusView, statusLabel } from '@/lib/status';
+import { formatDate, formatKobo } from '@/lib/format';
+import type { Campaign } from '@/lib/api/types';
 
-const columns: ColumnDef<Job>[] = [
-  {
-    accessorKey: 'title',
-    header: 'Job',
-    cell: ({ row }) => (
-      <Link href={`/jobs/${row.original.id}`} className="font-medium text-blue-700 hover:underline">
-        {row.original.title}
-      </Link>
-    ),
-  },
-  { accessorKey: 'budget', header: 'Budget', cell: ({ row }) => formatNaira(row.original.budget) },
+const columns: ColumnDef<Campaign>[] = [
+  { accessorKey: 'title', header: 'Title', cell: ({ row }) => <Link className="font-medium hover:underline" href={`/jobs/${row.original.id}`}>{row.original.title}</Link> },
+  { accessorKey: 'budgetKobo', header: 'Budget', cell: ({ row }) => formatKobo(row.original.budgetKobo) },
   { accessorKey: 'deadline', header: 'Deadline', cell: ({ row }) => formatDate(row.original.deadline) },
-  { accessorKey: 'creatorName', header: 'Creator', cell: ({ row }) => row.original.creatorName ?? '—' },
-  { accessorKey: 'applicationCount', header: 'Applications' },
-  {
-    accessorKey: 'status',
-    header: 'Status',
-    cell: ({ row }) => <Status variant={jobStatusView[row.original.status]} label={statusLabel(row.original.status)} />,
-  },
+  { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Status variant={campaignStatusView[row.original.status]} label={statusLabel(row.original.status)} /> },
 ];
 
 export default function JobsPage() {
-  const jobs = useAsync(() => businessService.listJobs(), []);
+  const { business } = useBusiness();
+  const id = business!.id;
+  const campaigns = useAsync(() => businessService.listCampaigns(id), [id]);
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Creator jobs"
-        description="Hire local creators to make content for your places. Vybout keeps a commission on each completed job."
-        action={{ label: 'Post a job', href: '/jobs/create' }}
-      />
-      {jobs.loading && <LoadingBlock />}
-      {jobs.error && <ErrorBlock message={jobs.error} onRetry={jobs.reload} />}
-      {jobs.data &&
-        (jobs.data.length === 0 ? (
-          <EmptyState message="You haven't posted any creator jobs yet." action={{ label: 'Post a job', href: '/jobs/create' }} />
-        ) : (
-          <Panel>
-            <DataTable data={jobs.data} columns={columns} pageSize={10} />
-          </Panel>
-        ))}
+      <PageHeader title="Creator campaigns" description="Hire creators for content. The campaign budget is held in escrow from your wallet when you hire." action={{ label: 'New campaign', href: '/jobs/create' }} />
+      {campaigns.loading && <LoadingBlock />}
+      {campaigns.error && <ErrorBlock message={campaigns.error} onRetry={campaigns.reload} />}
+      {campaigns.data && (campaigns.data.length === 0 ? (
+        <EmptyState message="No campaigns yet." action={{ label: 'New campaign', href: '/jobs/create' }} />
+      ) : (
+        <DataTable data={campaigns.data} columns={columns} pageSize={10} />
+      ))}
     </div>
   );
 }

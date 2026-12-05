@@ -1,162 +1,131 @@
-// Data access for the business dashboard.
-//
-// With NEXT_PUBLIC_API_URL set, calls the backend under /business. Without it,
-// returns the fixtures in lib/mock/business.ts so the dashboard runs standalone.
-// Mock writes echo the input back and are not persisted.
-//
-// The backend wraps every response as { success, message, data }; `unwrap` reads `data`.
-
+// Business-side data access. Every call goes to the Vybout backend; the envelope is
+// unwrapped in lib/apiClient.ts, so each method returns the payload directly.
 import api from '@/lib/apiClient';
-import * as mock from '@/lib/mock/business';
 import type {
+  Analytics,
+  Attendee,
+  Business,
   BusinessEvent,
-  BusinessPost,
-  BusinessProfile,
-  DashboardSummary,
-  ID,
-  Job,
-  JobApplication,
-  Listing,
-  ListingAnalytics,
-  Payment,
-  Promotion,
-} from '@/types/business';
+  Campaign,
+  CampaignApplication,
+  Deliverable,
+  EventStatus,
+  Location,
+  Member,
+  MemberRole,
+  MyBusiness,
+  PaymentVerification,
+  FundResult,
+  TicketType,
+  VerificationRequest,
+  Wallet,
+} from '@/lib/api/types';
 
-const useMock = !process.env.NEXT_PUBLIC_API_URL;
+const b = (businessId: string) => `/businesses/${businessId}`;
 
-const delay = <T,>(value: T): Promise<T> =>
-  new Promise((resolve) => setTimeout(() => resolve(value), 250));
-
-const unwrap = <T,>(res: { data: { data: T } }): T => res.data.data;
-
-async function read<T>(path: string, fixture: () => T): Promise<T> {
-  if (useMock) return delay(fixture());
-  return unwrap<T>(await api.get(path));
-}
-
-async function write<T>(
-  method: 'post' | 'patch',
-  path: string,
-  body: unknown,
-  fixture: () => T,
-): Promise<T> {
-  if (useMock) return delay(fixture());
-  return unwrap<T>(await api[method]<{ data: T }>(path, body));
-}
-
-export type ListingInput = Omit<
-  Listing,
-  'id' | 'status' | 'rejectionReason' | 'rating' | 'reviewCount' | 'promotedUntil' | 'createdAt'
->;
-export type EventInput = Omit<BusinessEvent, 'id' | 'status' | 'views' | 'createdAt'> & {
-  status: BusinessEvent['status'];
+export type BusinessInput = { name: string; category: string; description?: string };
+export type BusinessUpdate = Partial<{
+  name: string;
+  category: string;
+  description: string;
+  website: string;
+  phone: string;
+  logoUrl: string;
+  coverUrl: string;
+}>;
+export type LocationInput = {
+  name: string;
+  category: string;
+  address: string;
+  city?: string;
+  lat: number;
+  lng: number;
+  openingHours: string;
+  phone?: string;
 };
-export type JobInput = Omit<
-  Job,
-  'id' | 'status' | 'creatorId' | 'creatorName' | 'deliverableUrl' | 'applicationCount' | 'createdAt'
->;
+export type EventInput = {
+  title: string;
+  type: string;
+  startsAt: string;
+  venueName: string;
+  venueAddress: string;
+  lat: number;
+  lng: number;
+  locationId?: string;
+  description?: string;
+  ticketUrl?: string;
+};
+export type CampaignInput = {
+  businessId: string;
+  title: string;
+  description: string;
+  deliverables: string;
+  budgetKobo: number;
+  deadline: string;
+};
 
 export const businessService = {
-  getSummary: () => read<DashboardSummary>('/business/summary', () => mock.mockSummary),
+  // Businesses
+  listMine: () => api.get<MyBusiness[]>('/businesses/mine').then((r) => r.data),
+  create: (input: BusinessInput) => api.post<Business>('/businesses', input).then((r) => r.data),
+  get: (id: string) => api.get<Business>(b(id)).then((r) => r.data),
+  update: (id: string, input: BusinessUpdate) => api.patch<Business>(b(id), input).then((r) => r.data),
 
-  getProfile: () => read<BusinessProfile>('/business/profile', () => mock.mockProfile),
-  updateProfile: (input: Omit<BusinessProfile, 'id'>) =>
-    write<BusinessProfile>('patch', '/business/profile', input, () => ({
-      ...mock.mockProfile,
-      ...input,
-    })),
+  // Verification
+  submitVerification: (id: string, input: { legalName: string; registrationNo?: string; documentUrl?: string }) =>
+    api.post<VerificationRequest>(`${b(id)}/verification`, input).then((r) => r.data),
+  verificationHistory: (id: string) =>
+    api.get<VerificationRequest[]>(`${b(id)}/verification`).then((r) => r.data),
 
-  listListings: () => read<Listing[]>('/business/places', () => mock.mockListings),
-  getListing: (id: ID) =>
-    read<Listing>(`/business/places/${id}`, () => {
-      const listing = mock.mockListings.find((l) => l.id === id);
-      if (!listing) throw new Error('Listing not found');
-      return listing;
-    }),
-  createListing: (input: ListingInput) =>
-    write<Listing>('post', '/business/places', input, () => ({
-      ...input,
-      id: `mock-${Date.now()}`,
-      status: 'pending',
-      rejectionReason: null,
-      rating: 0,
-      reviewCount: 0,
-      promotedUntil: null,
-      createdAt: new Date().toISOString(),
-    })),
-  getListingAnalytics: (id: ID) =>
-    read<ListingAnalytics>(`/business/places/${id}/analytics`, () => mock.mockListingAnalytics(id)),
-  promoteListing: (id: ID, days: number) =>
-    write<Promotion>('post', `/business/places/${id}/promotions`, { days }, () => ({
-      id: `mock-${Date.now()}`,
-      listingId: id,
-      listingName: mock.mockListings.find((l) => l.id === id)?.name ?? '',
-      days,
-      amount: days * 15_000,
-      startsAt: new Date().toISOString(),
-      endsAt: new Date(Date.now() + days * 86_400_000).toISOString(),
-      status: 'scheduled',
-      impressions: 0,
-      profileViews: 0,
-    })),
+  // Locations
+  listLocations: (id: string) => api.get<Location[]>(`${b(id)}/locations`).then((r) => r.data),
+  createLocation: (id: string, input: LocationInput) =>
+    api.post<Location>(`${b(id)}/locations`, input).then((r) => r.data),
+  updateLocation: (id: string, locationId: string, input: Partial<LocationInput>) =>
+    api.patch<Location>(`${b(id)}/locations/${locationId}`, input).then((r) => r.data),
 
-  listEvents: () => read<BusinessEvent[]>('/business/events', () => mock.mockEvents),
-  getEvent: (id: ID) =>
-    read<BusinessEvent>(`/business/events/${id}`, () => {
-      const event = mock.mockEvents.find((e) => e.id === id);
-      if (!event) throw new Error('Event not found');
-      return event;
-    }),
-  createEvent: (input: EventInput) =>
-    write<BusinessEvent>('post', '/business/events', input, () => ({
-      ...input,
-      id: `mock-${Date.now()}`,
-      views: 0,
-      createdAt: new Date().toISOString(),
-    })),
+  // Events
+  listEvents: (id: string) => api.get<BusinessEvent[]>(`${b(id)}/events`).then((r) => r.data),
+  createEvent: (id: string, input: EventInput) =>
+    api.post<BusinessEvent>(`${b(id)}/events`, input).then((r) => r.data),
+  setEventStatus: (id: string, eventId: string, status: EventStatus) =>
+    api.patch<BusinessEvent>(`${b(id)}/events/${eventId}/status`, { status }).then((r) => r.data),
+  addTicketType: (id: string, eventId: string, input: { name: string; priceKobo: number; quantity: number }) =>
+    api.post<TicketType>(`${b(id)}/events/${eventId}/ticket-types`, input).then((r) => r.data),
+  attendees: (id: string, eventId: string) =>
+    api.get<Attendee[]>(`${b(id)}/events/${eventId}/attendees`).then((r) => r.data),
 
-  listJobs: () => read<Job[]>('/business/jobs', () => mock.mockJobs),
-  getJob: (id: ID) =>
-    read<Job>(`/business/jobs/${id}`, () => {
-      const job = mock.mockJobs.find((j) => j.id === id);
-      if (!job) throw new Error('Job not found');
-      return job;
-    }),
-  createJob: (input: JobInput) =>
-    write<Job>('post', '/business/jobs', input, () => ({
-      ...input,
-      id: `mock-${Date.now()}`,
-      status: 'open',
-      creatorId: null,
-      creatorName: null,
-      deliverableUrl: null,
-      applicationCount: 0,
-      createdAt: new Date().toISOString(),
-    })),
-  listApplications: (jobId: ID) =>
-    read<JobApplication[]>(`/business/jobs/${jobId}/applications`, () =>
-      mock.mockApplications.filter((a) => a.jobId === jobId),
-    ),
-  acceptApplication: (jobId: ID, applicationId: ID) =>
-    write<Job>('post', `/business/jobs/${jobId}/applications/${applicationId}/accept`, {}, () => {
-      const job = mock.mockJobs.find((j) => j.id === jobId);
-      const application = mock.mockApplications.find((a) => a.id === applicationId);
-      if (!job || !application) throw new Error('Not found');
-      return {
-        ...job,
-        status: 'in_progress',
-        creatorId: application.creatorId,
-        creatorName: application.creatorName,
-      };
-    }),
-  completeJob: (jobId: ID) =>
-    write<Job>('post', `/business/jobs/${jobId}/complete`, {}, () => {
-      const job = mock.mockJobs.find((j) => j.id === jobId);
-      if (!job) throw new Error('Job not found');
-      return { ...job, status: 'completed' };
-    }),
+  // Members
+  listMembers: (id: string) => api.get<Member[]>(`${b(id)}/members`).then((r) => r.data),
+  addMember: (id: string, input: { email: string; role: Exclude<MemberRole, 'OWNER'> }) =>
+    api.post<Member>(`${b(id)}/members`, input).then((r) => r.data),
+  removeMember: (id: string, userId: string) => api.delete(`${b(id)}/members/${userId}`).then(() => undefined),
 
-  listPromotions: () => read<Promotion[]>('/business/promotions', () => mock.mockPromotions),
-  listPosts: () => read<BusinessPost[]>('/business/posts', () => mock.mockPosts),
-  listPayments: () => read<Payment[]>('/business/payments', () => mock.mockPayments),
+  // Analytics and wallet
+  getAnalytics: (id: string) => api.get<Analytics>(`${b(id)}/analytics`).then((r) => r.data),
+  getWallet: (id: string) => api.get<Wallet>(`${b(id)}/wallet`).then((r) => r.data),
+  fundWallet: (id: string, amountKobo: number) =>
+    api.post<FundResult>(`${b(id)}/wallet/fund`, { amountKobo }).then((r) => r.data),
+  verifyPayment: (reference: string) =>
+    api.get<PaymentVerification>(`/payments/${encodeURIComponent(reference)}/verify`).then((r) => r.data),
+
+  // Campaigns (creator jobs)
+  listCampaigns: (businessId: string) =>
+    api.get<Campaign[]>(`/campaigns/business/${businessId}`).then((r) => r.data),
+  getCampaign: (campaignId: string) => api.get<Campaign>(`/campaigns/${campaignId}`).then((r) => r.data),
+  createCampaign: (input: CampaignInput) => api.post<Campaign>('/campaigns', input).then((r) => r.data),
+  listApplications: (campaignId: string) =>
+    api.get<CampaignApplication[]>(`/campaigns/${campaignId}/applications`).then((r) => r.data),
+  hireCreator: (campaignId: string, applicationId: string) =>
+    api.post<Campaign>(`/campaigns/${campaignId}/hire`, { applicationId }).then((r) => r.data),
+  listDeliverables: (campaignId: string) =>
+    api.get<Deliverable[]>(`/campaigns/${campaignId}/deliverables`).then((r) => r.data),
+  reviewDeliverable: (
+    campaignId: string,
+    deliverableId: string,
+    input: { decision: 'APPROVE' | 'REVISE'; feedback?: string },
+  ) =>
+    api
+      .post<Deliverable>(`/campaigns/${campaignId}/deliverables/${deliverableId}/review`, input)
+      .then((r) => r.data),
 };
